@@ -5,7 +5,9 @@ ARG MONGODB_EXTENSION_VERSION=2.5.9
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends $PHPIZE_DEPS libssl-dev; \
-    pecl install mongodb-${MONGODB_EXTENSION_VERSION}; \
+    pecl channel-update pecl.php.net; \
+    pear clear-cache; \
+    pecl install mongodb-2.5.9; \
     docker-php-ext-enable mongodb; \
     php --ri mongodb
 
