@@ -1,4 +1,4 @@
-name: wordpress-mongodb
+name: ai-slop-mongodb-wordpress
 
 x-wp-environment: &wp-environment
   WORDPRESS_DB_HOST: db:3306
@@ -23,7 +23,7 @@ x-wp-volumes: &wp-volumes
   - ./mu-plugins:/var/www/html/wp-content/mu-plugins:ro
 
 x-wp-image: &wp-image
-  image: wordpress-mongodb:local
+  image: ai-slop-mongodb-wordpress:local
   build:
     context: .
     dockerfile: Dockerfile
@@ -91,7 +91,7 @@ services:
       mongo:
         condition: service_healthy
     ports:
-      - "${BIND_ADDRESS:-0.0.0.0}:${WP_PORT:-8090}:80"
+      - "${BIND_ADDRESS:-0.0.0.0}:${WP_PORT:-8080}:80"
     environment: *wp-environment
     volumes: *wp-volumes
     healthcheck:
