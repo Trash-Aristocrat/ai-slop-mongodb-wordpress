@@ -22,8 +22,9 @@
  * Отказоустойчивость: если MongoDB недоступна, кэш автоматически работает
  * в памяти текущего запроса (сайт не падает), состояние видно в админке и `wp mongodb status`.
  *
- * Version: 1.0.0
+ * Version: 1.0.1
  * Requires PHP: 8.1
+ * Совместимо с линиями 1.x и 2.x драйвера ext-mongodb и библиотеки mongodb/mongodb.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -361,9 +362,16 @@ final class WP_Object_Cache {
 				$doc += $this->value_doc( $data, $expire );
 				$this->collection->insertOne( $doc );
 				return true;
-			} catch ( \MongoDB\Driver\Exception\DuplicateKeyException $e ) {
-				// Ключ уже есть в MongoDB (например, записан параллельным запросом).
-				$this->memory_delete( $key, $group );
+			} catch ( \MongoDB\Driver\Exception\ServerException $e ) {
+				// Дубликат ключа: insertOne бросает BulkWriteException с кодом
+				// ошибки 11000 (отдельного класса DuplicateKeyException в
+				// драйвере mongodb нет). Это значит, что ключ уже есть в
+				// MongoDB — например, его записал параллельный запрос.
+				if ( 11000 === $e->getCode() || str_contains( $e->getMessage(), 'E11000' ) ) {
+					$this->memory_delete( $key, $group );
+					return false;
+				}
+				$this->mark_failed( $e );
 				return false;
 			} catch ( \Throwable $e ) {
 				$this->mark_failed( $e );
