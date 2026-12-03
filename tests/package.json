@@ -1,7 +1,0 @@
-{
-  "name": "wordpress-mongodb-checks",
-  "version": "1.0.0",
-  "private": true,
-  "scripts": { "test": "node browser.cjs" },
-  "devDependencies": { "playwright": "1.65.1" }
-}

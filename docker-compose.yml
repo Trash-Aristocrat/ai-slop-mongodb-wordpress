@@ -1,0 +1,100 @@
+name: wordpress-mongodb
+
+services:
+  # ---------- MariaDB: обязательная БД самого WordPress ----------
+  # Ядро WordPress и все плагины работают только с MySQL-совместимой БД.
+  db:
+    image: mariadb:11.4
+    container_name: wp-mariadb
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${WORDPRESS_DB_NAME:-wordpress}
+      MARIADB_USER: ${WORDPRESS_DB_USER:-wordpress}
+      MARIADB_PASSWORD: ${WORDPRESS_DB_PASSWORD:-wp_db_pass}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-mariadb_root_pass}
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ---------- MongoDB: постоянный объектный кэш WordPress ----------
+  mongodb:
+    image: mongo:8.0
+    container_name: wp-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-root}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-mongo_root_pass}
+      MONGO_INITDB_DATABASE: ${MONGO_WP_DB:-wordpress}
+      # эти переменные читает mongo/init-mongo.js при первой инициализации:
+      MONGO_WP_DB: ${MONGO_WP_DB:-wordpress}
+      MONGO_WP_USER: ${MONGO_WP_USER:-wordpress}
+      MONGO_WP_PASSWORD: ${MONGO_WP_PASSWORD:-wp_mongo_pass}
+    volumes:
+      - mongo_data:/data/db
+      - ./mongo/init-mongo.js:/docker-entrypoint-initdb.d/init-mongo.js:ro
+    # Раскомментируйте, если нужен доступ к MongoDB с хоста (например, для Compass):
+    # ports:
+    #   - "27017:27017"
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --eval \"if (db.adminCommand({ping: 1}).ok !== 1) { quit(1) }\""]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+
+  # ---------- mongo-express: веб-страница для MongoDB ----------
+  mongo-express:
+    image: mongo-express:1.0.2-20-alpine3.19
+    container_name: wp-mongo-express
+    restart: unless-stopped
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    environment:
+      ME_CONFIG_MONGODB_URL: "mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD:-mongo_root_pass}@mongodb:27017/"
+      ME_CONFIG_MONGODB_ENABLE_ADMIN: "true"
+      ME_CONFIG_BASICAUTH_USERNAME: ${MONGO_EXPRESS_USER:-admin}
+      ME_CONFIG_BASICAUTH_PASSWORD: ${MONGO_EXPRESS_PASSWORD:-mongo_express_pass}
+    ports:
+      - "8081:8081"
+
+  # ---------- WordPress с PHP-расширением mongodb (см. Dockerfile) ----------
+  wordpress:
+    build:
+      context: .
+    image: wp-mongodb/wordpress:latest
+    container_name: wp-wordpress
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    environment:
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_NAME: ${WORDPRESS_DB_NAME:-wordpress}
+      WORDPRESS_DB_USER: ${WORDPRESS_DB_USER:-wordpress}
+      WORDPRESS_DB_PASSWORD: ${WORDPRESS_DB_PASSWORD:-wp_db_pass}
+      WORDPRESS_TABLE_PREFIX: ${WORDPRESS_TABLE_PREFIX:-wp_}
+      # Связь с MongoDB — эти переменные читает wp/object-cache.php:
+      WP_MONGO_URI: "mongodb://${MONGO_WP_USER:-wordpress}:${MONGO_WP_PASSWORD:-wp_mongo_pass}@mongodb:27017/${MONGO_WP_DB:-wordpress}"
+      WP_MONGO_DB: ${MONGO_WP_DB:-wordpress}
+      WP_MONGO_EXPRESS_URL: ${MONGO_EXPRESS_URL:-http://localhost:8081}
+    volumes:
+      - wp_data:/var/www/html
+      # Drop-in объектного кэша и MU-плагин статуса:
+      - ./wp/object-cache.php:/var/www/html/wp-content/object-cache.php:ro
+      - ./wp/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
+      - ./php/uploads.ini:/usr/local/etc/php/conf.d/zz-uploads.ini:ro
+    ports:
+      - "${WORDPRESS_PORT:-80}:80"
+
+volumes:
+  db_data:
+  mongo_data:
+  wp_data:

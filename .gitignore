@@ -1,20 +1,9 @@
+# Секреты
 .env
-.env.*
-!.env.example
-backups/
-*.sql
-*.sql.gz
-*.bson
-*.archive
-*.archive.gz
-*.dump
-*.pem
+
+# Служебное
 *.log
-*.zip
-.DS_Store
+data/
 .idea/
 .vscode/
-node_modules/
-__pycache__/
-test-results/
-playwright-report/
+.DS_Store

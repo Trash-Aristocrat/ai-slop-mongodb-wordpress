@@ -1,42 +1,33 @@
-# 1. Base Image
-# NOTE: Contact Form 7 6.2.6 (pinned in compose.yaml) requires WordPress 7.1+.
-# Do not downgrade this tag below 7.1 without also downgrading CONTACT_FORM_7_VERSION.
-FROM wordpress:7.1.5-php8.3-apache AS php-base
+# Образ WordPress + PHP-расширение mongodb + WP-CLI.
+# Базовый образ — официальный wordpress (Debian-based, apache).
 
-# 2. Builder stage for MongoDB driver
-FROM php-base AS mongodb-driver
-ARG MONGODB_EXTENSION_VERSION=1.20.1
+FROM wordpress:php8.3-apache
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+# 1. PECL-расширение mongodb для PHP (низкоуровневый драйвер)
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends $PHPIZE_DEPS libssl-dev; \
-    pecl channel-update pecl.php.net; \
-    pecl install mongodb-${MONGODB_EXTENSION_VERSION}; \
+    apt-get install -y --no-install-recommends \
+        autoconf gcc g++ make pkg-config re2c file \
+        zlib1g-dev libssl-dev curl; \
+    pecl install mongodb; \
     docker-php-ext-enable mongodb; \
-    php --ri mongodb; \
+    apt-get purge -y --auto-remove \
+        autoconf gcc g++ make pkg-config re2c file \
+        zlib1g-dev libssl-dev; \
     rm -rf /var/lib/apt/lists/*
 
-# 3. Pull WP-CLI
-FROM wordpress:cli-php8.3 AS cli
+# 2. Высокоуровневая PHP-библиотека mongodb/mongodb (класс MongoDB\Client)
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+RUN set -eux; \
+    mkdir -p /opt/mongodb-phplib; \
+    cd /opt/mongodb-phplib; \
+    composer require mongodb/mongodb:^1.20 --no-interaction --no-progress --no-scripts; \
+    composer clear-cache
 
-# 4. Final Application Image
-FROM php-base
-
-# Copy compiled PHP extensions from builder
-COPY --from=mongodb-driver /usr/local/lib/php/extensions/ /usr/local/lib/php/extensions/
-RUN docker-php-ext-enable mongodb && php --ri mongodb
-
-# Copy WP-CLI binary
-COPY --from=cli /usr/local/bin/wp /usr/local/bin/wp
-
-# Configuration files
-COPY docker/php.ini /usr/local/etc/php/conf.d/portfolio.ini
-COPY docker/apache.conf /etc/apache2/conf-enabled/portfolio.conf
-COPY docker/wp-cli.yml /opt/portfolio/wp-cli.yml
-ENV WP_CLI_CONFIG_PATH=/opt/portfolio/wp-cli.yml
-
-# Scripts and assets (with executable permissions)
-COPY --chmod=0755 scripts/bootstrap.sh scripts/seed.php /opt/portfolio/
-COPY tests/assert-site.php /opt/portfolio/assert-site.php
-COPY assets/ /opt/portfolio/assets/
-
-WORKDIR /var/www/html
+# 3. WP-CLI — нужен скрипту scripts/wp-setup.sh
+RUN set -eux; \
+    curl -fsSL https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar -o /usr/local/bin/wp; \
+    chmod +x /usr/local/bin/wp; \
+    wp --allow-root --version

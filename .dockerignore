@@ -1,16 +1,12 @@
+# В образ ничего не копируется через COPY из контекста — всё лишнее исключаем,
+# чтобы build context оставался минимальным.
 .git
 .github
-.env
-.env.*
-backups
-**/node_modules
-**/__pycache__
-test-results
-*.zip
-*.log
-*.sql
-*.sql.gz
-*.archive.gz
-docs
-README.md
+.env*
+*.md
 LICENSE
+docker-compose.yml
+scripts/
+mongo/
+php/
+wp/
