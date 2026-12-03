@@ -1,5 +1,7 @@
-# 1. Base Image (use valid tag: php8.3-apache or 6.7-php8.3-apache)
-FROM wordpress:6.7-php8.3-apache AS php-base
+# 1. Base Image
+# NOTE: Contact Form 7 6.2.6 (pinned in compose.yaml) requires WordPress 7.1+.
+# Do not downgrade this tag below 7.1 without also downgrading CONTACT_FORM_7_VERSION.
+FROM wordpress:7.1.5-php8.3-apache AS php-base
 
 # 2. Builder stage for MongoDB driver
 FROM php-base AS mongodb-driver

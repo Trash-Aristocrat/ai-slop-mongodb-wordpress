@@ -37,7 +37,19 @@ for spec in "contact-form-7:${CONTACT_FORM_7_VERSION}" "shortcodes-ultimate:${SH
   fi
   wp language plugin install "$slug" ru_RU || printf 'Перевод %s недоступен.\n' "$slug"
 done
-wp theme activate studyfolio
+# A background wordpress.org update-check (triggered automatically by WP-CLI's
+# admin context right after installing plugins) can occasionally interrupt this
+# exact call. Retry a few times before giving up, then verify it really took.
+for attempt in 1 2 3; do
+  wp theme activate studyfolio || true
+  active_theme=$(wp theme list --status=active --field=name)
+  [[ "$active_theme" == studyfolio ]] && break
+  sleep 2
+done
+if [[ "$active_theme" != studyfolio ]]; then
+  printf 'Активация темы studyfolio не подтвердилась (активна: %s) после %s попыток.\n' "$active_theme" "$attempt" >&2
+  exit 1
+fi
 wp eval-file /opt/portfolio/seed.php
 wp rewrite flush --hard
 wp option update portfolio_seed_version 1 --autoload=no
