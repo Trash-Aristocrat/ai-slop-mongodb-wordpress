@@ -18,12 +18,20 @@ RUN set -eux; \
         zlib1g-dev libssl-dev; \
     rm -rf /var/lib/apt/lists/*
 
-# 2. Высокоуровневая PHP-библиотека mongodb/mongodb (класс MongoDB\Client)
+# 2. Высокоуровневая PHP-библиотека mongodb/mongodb (класс MongoDB\Client).
+#    ВАЖНО: библиотека должна быть той же мажорной линии, что и расширение:
+#      библиотека 2.x (сейчас 2.5.2) требует ext-mongodb ^2.5,
+#      библиотека 1.x (сейчас 1.21.6) требует ext-mongodb ^1.21.
+#    pecl ставит последнюю линию (2.x) — поэтому библиотека тоже ^2.5.
+#    Если при сборке composer пишет «ext-mongodb has the wrong version» —
+#    значит, линии разъехались: зафиксируйте расширение (pecl install
+#    mongodb-<версия нужной линии>) и поднимите MONGODB_PHPLIB_VERSION.
+ARG MONGODB_PHPLIB_VERSION=^2.5
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 RUN set -eux; \
     mkdir -p /opt/mongodb-phplib; \
     cd /opt/mongodb-phplib; \
-    composer require mongodb/mongodb:^1.20 --no-interaction --no-progress --no-scripts; \
+    composer require "mongodb/mongodb:${MONGODB_PHPLIB_VERSION}" --no-interaction --no-progress --no-scripts; \
     composer clear-cache
 
 # 3. WP-CLI — нужен скрипту scripts/wp-setup.sh

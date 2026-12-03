@@ -22,26 +22,34 @@ services:
       start_period: 30s
 
   # ---------- MongoDB: постоянный объектный кэш WordPress ----------
+  # По умолчанию mongo:4.4 — работает на ЛЮБОМ CPU (MongoDB 5.0+ требует
+  # инструкций AVX, которых нет на многих VPS: "Illegal instruction", exit 132).
+  # Если CPU поддерживает AVX (проверка: grep -o avx /proc/cpuinfo | sort -u),
+  # поставьте в .env MONGO_IMAGE=mongo:8.0.
   mongodb:
-    image: mongo:8.0
+    image: ${MONGO_IMAGE:-mongo:4.4}
     container_name: wp-mongodb
     restart: unless-stopped
+    # Ограничение кэша WiredTiger — важно на VPS с малым объёмом RAM
+    # (по умолчанию mongod резервирует до половины памяти машины).
+    command: ["--wiredTigerCacheSizeGB", "${MONGO_WT_CACHE_GB:-0.25}"]
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-root}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-mongo_root_pass}
       MONGO_INITDB_DATABASE: ${MONGO_WP_DB:-wordpress}
-      # эти переменные читает mongo/init-mongo.js при первой инициализации:
+      # эти переменные читает mongo/init-mongo.sh при первой инициализации:
       MONGO_WP_DB: ${MONGO_WP_DB:-wordpress}
       MONGO_WP_USER: ${MONGO_WP_USER:-wordpress}
       MONGO_WP_PASSWORD: ${MONGO_WP_PASSWORD:-wp_mongo_pass}
     volumes:
       - mongo_data:/data/db
-      - ./mongo/init-mongo.js:/docker-entrypoint-initdb.d/init-mongo.js:ro
+      - ./mongo/init-mongo.sh:/docker-entrypoint-initdb.d/init-mongo.sh:ro
     # Раскомментируйте, если нужен доступ к MongoDB с хоста (например, для Compass):
     # ports:
     #   - "27017:27017"
     healthcheck:
-      test: ["CMD-SHELL", "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --eval \"if (db.adminCommand({ping: 1}).ok !== 1) { quit(1) }\""]
+      # Универсальная проверка: mongosh (mongo 5.0+) или mongo (4.4).
+      test: ["CMD-SHELL", "mongosh --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --eval \"if (db.adminCommand({ping: 1}).ok !== 1) { quit(1) }\" 2>/dev/null || mongo --quiet -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --eval \"if (db.adminCommand({ping: 1}).ok !== 1) { quit(1) }\""]
       interval: 10s
       timeout: 10s
       retries: 10

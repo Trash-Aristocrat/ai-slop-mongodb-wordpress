@@ -22,7 +22,7 @@ flowchart LR
 |---|---|---|---|
 | `wordpress` | собирается из `Dockerfile` (`wordpress:php8.3-apache` + `mongodb`) | 80 | сам сайт WordPress |
 | `db` | `mariadb:11.4` | — | основная БД WordPress (обязательна) |
-| `mongodb` | `mongo:8.0` | 27017 (внутри сети) | объектный кэш WordPress |
+| `mongodb` | `mongo:4.4` (работает на любом CPU; при наличии AVX можно `mongo:8.0`) | 27017 (внутри сети) | объектный кэш WordPress |
 | `mongo-express` | `mongo-express:1.0.2-20-alpine3.19` | 8081 | веб-страница для MongoDB |
 
 ## Почему MariaDB тоже нужна?
@@ -46,7 +46,12 @@ Native TTL-индекс MongoDB) и при недоступности MongoDB н
 
 - Debian 13 (trixie), пользователь с правами `sudo` и `git`;
 - Docker Engine + плагин compose (установка ниже);
-- ~2 ГБ свободной ОЗУ.
+- ~2 ГБ свободной ОЗУ;
+- **про CPU:** MongoDB 5.0+ требует инструкций **AVX**. На серверах без AVX
+  образы `mongo:5.0+`/`8.0` падают с `Illegal instruction (exit 132)`, поэтому
+  по умолчанию используется `mongo:4.4`, который работает на любом CPU.
+  Проверить CPU: `grep -o avx /proc/cpuinfo | sort -u` — если вывод пустой,
+  оставляйте `MONGO_IMAGE=mongo:4.4`.
 
 ## 1. Установка Docker на Debian 13
 
@@ -145,6 +150,8 @@ wordpress-mongodb-docker/
 | `WORDPRESS_DB_NAME` / `WORDPRESS_DB_USER` / `WORDPRESS_DB_PASSWORD` | `wordpress` / `wordpress` / `wp_db_pass` | БД MariaDB для WordPress |
 | `MARIADB_ROOT_PASSWORD` | `mariadb_root_pass` | root MariaDB |
 | `MONGO_ROOT_USER` / `MONGO_ROOT_PASSWORD` | `root` / `mongo_root_pass` | root MongoDB (использует mongo-express) |
+| `MONGO_IMAGE` | `mongo:4.4` | образ MongoDB; `mongo:8.0` — только если CPU поддерживает AVX |
+| `MONGO_WT_CACHE_GB` | `0.25` | кэш WiredTiger в ГБ (важно на VPS с малой RAM) |
 | `MONGO_WP_DB` / `MONGO_WP_USER` / `MONGO_WP_PASSWORD` | `wordpress` / `wordpress` / `wp_mongo_pass` | пользователь MongoDB для WordPress (создаётся `init-mongo.js`) |
 | `MONGO_EXPRESS_USER` / `MONGO_EXPRESS_PASSWORD` | `admin` / `mongo_express_pass` | вход на веб-страницу MongoDB |
 | `WP_URL`, `WP_TITLE`, `WP_ADMIN_USER`, `WP_ADMIN_PASSWORD`, `WP_ADMIN_EMAIL` | см. `.env.example` | установка WordPress |
@@ -179,6 +186,8 @@ git push -u origin main
 |---|---|
 | `bind() to 0.0.0.0:80 failed` / порт занят | `WORDPRESS_PORT=8080` в `.env`, обновите `WP_URL`, `docker compose up -d` |
 | MongoDB «Authentication failed» | пароли в `.env` изменились после первой инициализации: `docker compose down -v` (удалит данные) и запуск заново |
+| `WARNING: MongoDB 5.0+ requires a CPU with AVX support` + `Illegal instruction (core dumped)`, exit 132 | CPU без AVX: в `.env` должно быть `MONGO_IMAGE=mongo:4.4` (по умолчанию); `docker compose up -d` |
+| Ошибка сборки на шаге composer: `ext-mongodb has the wrong version (...)` | расширение и библиотека разъехались по мажорным линиям: пара должна быть одной линии (2.x ↔ `^2.5` или 1.21.x ↔ `^1.21`). Связь задаётся `MONGODB_PHPLIB_VERSION` в Dockerfile; при необходимости зафиксируйте и расширение: `pecl install mongodb-<версия нужной линии>` |
 | mongo-express отдаёт 401 | это basic-auth: логин/пароль из `.env` (`MONGO_EXPRESS_USER` / `MONGO_EXPRESS_PASSWORD`) |
 | В `wp mongodb status` — «fallback: память» | MongoDB недоступна: `docker compose logs mongodb`, проверьте `WP_MONGO_URI` |
 | «Error establishing a database connection» | MariaDB ещё стартует — подождите 20–30 сек, `docker compose logs db` |
